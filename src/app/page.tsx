@@ -1,64 +1,128 @@
-import Image from "next/image";
+"use client";
+
+import React, { useState, useEffect } from "react";
+import { Sidebar } from "@/components/Sidebar";
+import { ChatArea } from "@/components/ChatArea";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { DocumentType, MessageType } from "@/lib/types";
 
 export default function Home() {
+  const [documents, setDocuments] = useState<DocumentType[]>([]);
+  const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<MessageType[]>([]);
+  const [query, setQuery] = useState("");
+  const [isChatting, setIsChatting] = useState(false);
+
+  // Initial fetch and polling for processing docs
+  useEffect(() => {
+    fetchDocuments();
+    const interval = setInterval(() => {
+      setDocuments((currentDocs) => {
+        if (currentDocs.some((d) => d.status === "processing")) {
+          fetchDocuments();
+        }
+        return currentDocs;
+      });
+    }, 4000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Clear chat when doc changes
+  useEffect(() => {
+    setMessages([]);
+    setQuery("");
+  }, [selectedDocId]);
+
+  const fetchDocuments = async () => {
+    try {
+      const res = await fetch("/api/documents");
+      if (res.ok) {
+        const data = await res.json();
+        setDocuments(data);
+      }
+    } catch (e) {
+      console.error("Failed to fetch documents", e);
+    }
+  };
+
+  const handleChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!query.trim() || !selectedDocId || isChatting) return;
+
+    const userMessage = query.trim();
+    setQuery("");
+    setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
+    setIsChatting(true);
+
+    try {
+      setMessages((prev) => [...prev, { role: "assistant", content: "" }]);
+
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: userMessage, fileId: selectedDocId }),
+      });
+
+      if (!res.ok) {
+        setMessages((prev) => {
+          const updated = [...prev];
+          updated[updated.length - 1].content = "I encountered an error while processing your request.";
+          return updated;
+        });
+        return;
+      }
+
+      if (!res.body) return;
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value, { stream: true });
+        setMessages((prev) => {
+          const updated = [...prev];
+          updated[updated.length - 1].content = text;
+          return updated;
+        });
+      }
+    } catch (err) {
+      setMessages((prev) => {
+        const updated = [...prev];
+        updated[updated.length - 1].content = "Failed to communicate with the server.";
+        return updated;
+      });
+    } finally {
+      setIsChatting(false);
+    }
+  };
+
+  const selectedDoc = documents.find((d) => d._id === selectedDocId) || null;
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div className="flex h-screen w-full bg-white dark:bg-zinc-950 transition-colors">
+      <Sidebar 
+        documents={documents}
+        selectedDocId={selectedDocId}
+        onSelectDoc={setSelectedDocId}
+        onUploadSuccess={(id) => setSelectedDocId(id)}
+        fetchDocuments={fetchDocuments}
+      />
+      
+      <main className="flex-1 flex flex-col min-w-0">
+        <div className="absolute top-4 right-4 z-50">
+           <ThemeToggle />
+        </div>
+        <ChatArea 
+          messages={messages}
+          query={query}
+          setQuery={setQuery}
+          onChat={handleChat}
+          isChatting={isChatting}
+          selectedDoc={selectedDoc}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
       </main>
     </div>
   );

@@ -11,7 +11,7 @@ if (!cachedRedis) {
   cachedRedis = (global as any).redis = new Redis(REDIS_URL, {
     // Avoid blocking on startup if redis is not run yet
     lazyConnect: true,
-    maxRetriesPerRequest: 3,
+    maxRetriesPerRequest: null,
     retryStrategy(times) {
       if (times > 3) return null; // Stop retrying after 3 attempts
       return Math.min(times * 500, 2000);

@@ -20,7 +20,9 @@ export async function GET() {
 
   try {
     // Check Redis
-    await redis.connect(); // Since it's configured lazyConnect
+    if (redis.status === 'wait' || redis.status === 'end') {
+      await redis.connect();
+    }
     const redisPing = await redis.ping();
     status.redis = redisPing === 'PONG' ? 'connected' : 'error';
   } catch (error) {
