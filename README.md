@@ -62,14 +62,6 @@ DocBot follows a decoupled, event-driven architecture designed for scalability:
 
 ---
 
-## 📸 Screenshots
-
-*(Placeholders - Add your own screenshots here)*
-> ![Dashboard Dark Mode](https://via.placeholder.com/800x450?text=DocBot+Dashboard+Dark+Mode)
-> ![Streaming Chat UI](https://via.placeholder.com/800x450?text=DocBot+Chat+Interface)
-
----
-
 ## 🛠️ Installation Guide
 
 ### 1. Prerequisites
