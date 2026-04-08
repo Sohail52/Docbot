@@ -124,15 +124,6 @@ npm run worker
 
 ---
 
-## 🔮 Future Improvements
-
-- [ ] Support for multiple file types (.docx, .txt, .md).
-- [ ] User authentication and private document folders.
-- [ ] Citation highlighting (link back to specific PDF pages).
-- [ ] Multi-document querying (chat with a collection of files).
-
----
-
 ## 📄 License
 
 Distributed under the **MIT License**. See `LICENSE` for more information.
