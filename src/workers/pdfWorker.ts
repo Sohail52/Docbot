@@ -7,7 +7,8 @@ import crypto from 'crypto';
 
 import connectToDatabase from '../lib/db';
 import DocumentModel from '../models/Document';
-import redis from '../lib/redis';
+import { REDIS_URL } from '../lib/redis';
+import { EMBEDDING_MODEL, EMBEDDING_SIZE } from '../lib/embeddings';
 import qdrant from '../lib/qdrant';
 
 if (!process.env.GEMINI_API_KEY) {
@@ -27,7 +28,8 @@ const processPdfJob = async (job: Job) => {
 
     // 2. Read file & parse PDF
     const dataBuffer = await fs.readFile(filePath);
-    const parsedPdf = await pdfParse(dataBuffer);
+    // pdf-parse can fail on the first small PDF when given a Node Buffer; a plain Uint8Array works.
+    const parsedPdf = await pdfParse(new Uint8Array(dataBuffer) as Buffer);
     const text = parsedPdf.text;
     
     console.log(`Successfully parsed PDF '${fileName}'. Extracted ${text.length} characters.`);
@@ -49,36 +51,30 @@ const processPdfJob = async (job: Job) => {
 
     const docs = await splitter.createDocuments([cleanedText.join('\n\n')]);
     console.log(`Segmented PDF into ${docs.length} semantic chunks with structure preservation.`);
+    if (docs.length === 0) {
+      throw new Error('No readable text found. The PDF may be a scan.');
+    }
 
     // 4. Qdrant Setup verification
-    const collections = await qdrant.getCollections();
-    const existingCollection = collections.collections.find(c => c.name === 'documents');
-    if (!existingCollection) {
+    const { exists } = await qdrant.collectionExists('documents');
+    if (!exists) {
       console.log('Collection "documents" not found in Qdrant. Creating it...');
       await qdrant.createCollection('documents', {
-        vectors: {
-          size: 3072, // The size output for Gemini embedding-2-preview
-          distance: 'Cosine',
-        }
+        vectors: { size: EMBEDDING_SIZE, distance: 'Cosine' },
       });
     } else {
-      const vectorSize = (existingCollection as any).vectors?.size;
-      if (vectorSize !== 3072) {
-        console.log(`Collection has wrong vector size (${vectorSize}). Deleting and recreating...`);
-        await qdrant.deleteCollection('documents');
-        await qdrant.createCollection('documents', {
-          vectors: {
-            size: 3072,
-            distance: 'Cosine',
-          }
-        });
-      } else {
-        console.log('Collection "documents" already exists with correct vector size.');
+      // Never delete the collection here: it holds the vectors of every uploaded document.
+      const { config } = await qdrant.getCollection('documents');
+      const vectorSize = config.params.vectors?.size;
+      if (vectorSize !== EMBEDDING_SIZE) {
+        throw new Error(
+          `Collection "documents" has vector size ${vectorSize}, expected ${EMBEDDING_SIZE}. Migrate it before uploading.`
+        );
       }
     }
 
     // 5. Generate embeddings and construct vector points
-    const model = genAI.getGenerativeModel({ model: "gemini-embedding-2-preview" });
+    const model = genAI.getGenerativeModel({ model: EMBEDDING_MODEL });
     const points = [];
     
     console.log('Generating Gemini embeddings...');
@@ -87,15 +83,17 @@ const processPdfJob = async (job: Job) => {
         const result = await model.embedContent(chunkText);
         const embedding = result.embedding.values;
         
-        const nearestHeading = headings.find(h => 
-          text.indexOf(h) < text.indexOf(chunkText) && 
-          text.indexOf(chunkText) - text.indexOf(h) < 500
-        ) || null;
+        // Look the chunk up once; searching the full text for every heading is very slow on long PDFs.
+        const chunkPos = text.indexOf(chunkText);
+        const isJustBefore = (marker: string, maxDistance: number) => {
+          const markerPos = text.indexOf(marker);
+          return markerPos < chunkPos && chunkPos - markerPos < maxDistance;
+        };
 
-        const nearestSection = sectionMarkers.find(s => 
-          text.indexOf(s) < text.indexOf(chunkText) && 
-          text.indexOf(chunkText) - text.indexOf(s) < 300
-        )?.replace(/\n/g, '').trim() || null;
+        const nearestHeading = (chunkPos >= 0 && headings.find(h => isJustBefore(h, 500))) || null;
+        const nearestSection = (chunkPos >= 0 && sectionMarkers.find(s => isJustBefore(s, 300)))
+          || null;
+        const sectionLabel = nearestSection?.replace(/\n/g, '').trim();
 
         points.push({
           id: crypto.randomUUID(),
@@ -105,7 +103,7 @@ const processPdfJob = async (job: Job) => {
             fileName: fileName,
             text: chunkText,
             chunkIndex: i,
-            section: nearestHeading?.replace(/^#+\s+/, '') || nearestSection || 'General',
+            section: nearestHeading?.replace(/^#+\s+/, '') || sectionLabel || 'General',
             chunkSize: chunkText.length
           }
         });
@@ -114,7 +112,10 @@ const processPdfJob = async (job: Job) => {
     // 6. Push to Qdrant
     if (points.length > 0) {
       console.log(`Uploading ${points.length} vectors to Qdrant...`);
-      await qdrant.upsert('documents', { wait: true, points });
+      // Send in batches: one request for a long PDF can exceed Qdrant's request size limit.
+      for (let i = 0; i < points.length; i += 100) {
+        await qdrant.upsert('documents', { wait: true, points: points.slice(i, i + 100) });
+      }
     }
 
     // 7. Update MongoDB Tracking
@@ -135,10 +136,7 @@ const processPdfJob = async (job: Job) => {
 };
 
 export const worker = new Worker('document-processing-queue', processPdfJob, {
-   connection: {
-     host: '127.0.0.1',
-     port: 6379
-   },
+   connection: { url: REDIS_URL },
    concurrency: 1 // process one by one
 });
 

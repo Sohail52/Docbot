@@ -19,9 +19,9 @@ export async function DELETE(
     }
 
     // 1. Delete physical file securely avoiding traversal
-    if (doc.filePath) {
+    if (doc.fileUrl) {
       const publicPath = path.join(process.cwd(), 'public');
-      const safePath = path.resolve(publicPath, doc.filePath.replace(/^\//, ''));
+      const safePath = path.resolve(publicPath, doc.fileUrl.replace(/^\//, ''));
       if (safePath.startsWith(publicPath) && fs.existsSync(safePath)) {
         fs.unlinkSync(safePath);
       }

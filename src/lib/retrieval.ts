@@ -1,5 +1,6 @@
 import qdrant from './qdrant';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { EMBEDDING_MODEL } from './embeddings';
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
 
@@ -19,7 +20,7 @@ interface RerankedResult {
 }
 
 async function getEmbedding(text: string): Promise<number[]> {
-  const model = genAI.getGenerativeModel({ model: "gemini-embedding-2-preview" });
+  const model = genAI.getGenerativeModel({ model: EMBEDDING_MODEL });
   const result = await model.embedContent(text);
   return result.embedding.values;
 }
@@ -170,7 +171,8 @@ export async function advancedSearch(
     return { context, found: true };
     
   } catch (error) {
+    // Rethrow so an outage isn't reported to the user as "Not found in document".
     console.error('Advanced search error:', error);
-    return { context: '', found: false };
+    throw error;
   }
 }

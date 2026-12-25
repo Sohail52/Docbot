@@ -44,8 +44,8 @@ DocBot follows a decoupled, event-driven architecture designed for scalability:
 - **Cache/Queue Store**: Redis
 
 ### AI & NLP
-- **LLM**: Google Gemini 1.5 Pro / 2.5 Flash
-- **Embeddings**: Google AI (text-embedding-004 / 2-preview)
+- **LLM**: Google Gemini 2.5 Flash
+- **Embeddings**: Google AI (gemini-embedding-2)
 - **Orchestration**: LangChain
 - **PDF Parsing**: pdf-parse
 
@@ -73,7 +73,7 @@ Ensure you have the following installed:
 
 ### 2. Clone the Repository
 ```bash
-git clone https://github.com Sohail52/Docbot.git
+git clone https://github.com/Sohail52/Docbot.git
 cd Docbot
 ```
 
